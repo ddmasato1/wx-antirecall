@@ -5,6 +5,7 @@ enum NavSection: String, CaseIterable, Identifiable {
     case home
     case clone
     case versions
+    case updatelock
     case permissions
 
     var id: String { rawValue }
@@ -14,15 +15,17 @@ enum NavSection: String, CaseIterable, Identifiable {
         case .home: return "首页"
         case .clone: return "微信多开"
         case .versions: return "支持版本"
+        case .updatelock: return "更新封锁"
         case .permissions: return "权限帮助"
         }
     }
 
     var icon: String {
         switch self {
-        case .home: return "shield.lefthalf.filled"
-        case .clone: return "square.on.square"
-        case .versions: return "checkmark.seal"
+        case .home: return "house"
+        case .clone: return "plus.square.on.square"
+        case .versions: return "list.bullet.rectangle"
+        case .updatelock: return "wifi.slash"
         case .permissions: return "lock.shield"
         }
     }
@@ -75,6 +78,8 @@ struct ContentView: View {
                             CloneView(onOpenHome: { select(.home) })
                         case .versions:
                             SupportedVersionsView()
+                        case .updatelock:
+                            UpdateLockView()
                         case .permissions:
                             PermissionsView()
                         }

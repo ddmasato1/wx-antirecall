@@ -232,13 +232,54 @@ struct CLI {
             try install(rest)
         case "restore":
             try restore(rest)
+        case "lock":
+            try lock(rest, removing: false)
+        case "unlock":
+            try lock(rest, removing: true)
+        case "lockstatus":
+            try lockStatus(rest)
         case "clone":
             try clone(rest)
         case "help", "--help", "-h":
             printUsage()
         default:
-            throw ToolError.usage("未知命令：\(command)。支持命令：versions、install、restore、clone。运行 `wx-antirecall help` 查看用法。")
+            throw ToolError.usage("未知命令：\(command)。支持命令：versions、install、restore、lock、unlock、lockstatus、clone。运行 `wx-antirecall help` 查看用法。")
         }
+    }
+
+    /// Applies (or removes) the WeChat updater lockdown. The hosts layer requires root,
+    /// which the GUI provides via its admin run; CLI users should run with sudo.
+    private func lock(_ arguments: [String], removing: Bool) throws {
+        let options = try UpdateLockOptions(arguments)
+        let report: UpdateLockReport
+        if removing {
+            report = try UpdateLock.remove(appPath: options.appPath, domains: options.domains, skipHosts: options.skipHosts)
+        } else {
+            report = try UpdateLock.apply(appPath: options.appPath, domains: options.domains, skipHosts: options.skipHosts)
+        }
+
+        if options.json {
+            JSONOutput.emit(report)
+            return
+        }
+        print("WeChat: \(report.appPath)")
+        print("App bundle lock:      \(report.appLocked ? "LOCKED" : "unlocked")")
+        print("Sparkle cache lock:   \(report.sparkleCacheLocked ? "LOCKED" : (report.sparkleCacheExists ? "unlocked" : "missing"))  (\(report.sparkleCachePath))")
+        print("Hosts domain block:   \(report.unblockedDomains.isEmpty ? "all blocked" : "missing: \(report.unblockedDomains.joined(separator: ", "))")")
+        print("Overall: \(report.overall)")
+    }
+
+    private func lockStatus(_ arguments: [String]) throws {
+        let options = try UpdateLockOptions(arguments)
+        let report = try UpdateLock.status(appPath: options.appPath, domains: options.domains)
+        if options.json {
+            JSONOutput.emit(report)
+            return
+        }
+        print("App bundle lock:    \(report.appLocked ? "LOCKED" : "unlocked")")
+        print("Sparkle cache lock: \(report.sparkleCacheLocked ? "LOCKED" : "unlocked")  (\(report.sparkleCachePath))")
+        print("Hosts blocked:      \(report.blockedDomains.joined(separator: ", ").isEmpty ? "none" : report.blockedDomains.joined(separator: ", "))")
+        print("Overall: \(report.overall)")
     }
 
     private func versions(_ arguments: [String]) throws {
@@ -393,6 +434,9 @@ struct CLI {
           wx-antirecall versions [--app /Applications/WeChat.app] [--config patches.json] [--json]
           wx-antirecall install  [--app /Applications/WeChat.app] [--config patches.json] [--with-tip] [--dry-run] [--no-backup] [--skip-resign] [--json]
           wx-antirecall restore  --backup <path> [--binary Contents/Resources/wechat.dylib] [--app /Applications/WeChat.app] [--skip-resign]
+          wx-antirecall lock     [--app /Applications/WeChat.app] [--domains a,b,c] [--no-hosts] [--json]
+          wx-antirecall unlock   [--app /Applications/WeChat.app] [--json]
+          wx-antirecall lockstatus [--app /Applications/WeChat.app] [--json]
           wx-antirecall clone list   [--output-dir /Applications] [--config patches.json] [--json]
           wx-antirecall clone create [--app /Applications/WeChat.app] [--output-dir /Applications] [--index <N>] [--patch-mode none|silent|with-tip] [--config patches.json] [--replace] [--keep-url-schemes] [--dry-run] [--skip-resign] [--json]
           wx-antirecall clone remove --target <path> [--dry-run] [--json]
@@ -401,6 +445,10 @@ struct CLI {
           Supported builds: 270390 and 270601 (silent + --with-tip native recall notice), 270416 (silent only).
           --with-tip keeps the message AND shows WeChat's own "recalled a message" notice.
           `clone` creates standalone WeChat app bundles with isolated bundle IDs and localized names.
+          `lock` blocks WeChat's built-in updater in three layers: hosts endpoints, the Sparkle
+          download cache (uchg), and the app bundle itself (recursive uchg). The hosts layer
+          needs root (sudo, or the GUI's admin prompt). `unlock` reverts only AntiRecall's
+          own hosts block and locks, never user-owned hosts entries.
           Unknown WeChat builds are refused for binary patching instead of guessed.
           --json emits machine-readable output (used by the GUI); on error it prints a JSON
           envelope to stdout and still exits non-zero.

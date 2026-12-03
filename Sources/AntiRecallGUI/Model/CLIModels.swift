@@ -79,13 +79,31 @@ struct CloneCreateReport: Decodable {
     let clone: CLICloneItem
 }
 
-struct CloneRemoveReport: Decodable {
+struct CloneRemoveReport: Decodable, Equatable {
     let schemaVersion: Int
     let command: String
     let dryRun: Bool
     let removedPath: String
     let index: Int?
     let bundleIdentifier: String
+}
+
+// Mirror of the CLI's `lock` / `unlock` / `lockstatus` report (UpdateLockReport).
+struct LockStatusReport: Decodable, Equatable {
+    let schemaVersion: Int
+    let command: String           // lock.on | lock.off | lock.status
+    let appPath: String
+    let bundleIdentifier: String?
+    let appLocked: Bool
+    let sparkleCachePath: String
+    let sparkleCacheExists: Bool
+    let sparkleCacheLocked: Bool
+    let requestedDomains: [String]
+    let blockedDomains: [String]
+    let unblockedDomains: [String]
+    let hostsPath: String
+    let locked: Bool
+    let overall: String           // locked | partial | unlocked
 }
 
 // The CLI prints this envelope to stdout (exit 1) when `--json` is set and an error occurs.

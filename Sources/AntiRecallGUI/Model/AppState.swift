@@ -19,6 +19,7 @@ final class AppState: ObservableObject {
     @Published var installState: InstallState = .unknown
     @Published var wechatRunning: Bool = false
     @Published var clones: [CloneInstanceInfo] = []
+    @Published private(set) var lockStatus: LockStatusReport?
 
     @Published var busy: Bool = false
     @Published var busyMessage: String = ""
@@ -164,7 +165,7 @@ final class AppState: ObservableObject {
             supportStatus = report.supported ? .supported : .unsupported(build: report.app.installedBuild)
             installState = state
             wechatRunning = WeChatStatusProbe.isRunning(appPath: candidate)
-            await refreshClones()
+            await refreshAuxiliaries()
         } catch {
             banner = Banner(kind: .error, title: "无法使用所选微信", message: error.localizedDescription)
         }
@@ -196,7 +197,7 @@ final class AppState: ObservableObject {
 
         guard WeChatStatusProbe.appExists(at: targetPath) else {
             supportStatus = .noWeChat
-            await refreshClones()
+            await refreshAuxiliaries()
             return
         }
 
@@ -206,7 +207,7 @@ final class AppState: ObservableObject {
                 kind: .error,
                 title: "无法读取所选 App",
                 message: "所选路径存在，但不是完整、可读取的 macOS App。请在首页重新选择官方微信。")
-            await refreshClones()
+            await refreshAuxiliaries()
             return
         }
 
@@ -217,7 +218,7 @@ final class AppState: ObservableObject {
                 kind: .error,
                 title: "所选 App 不是官方主微信",
                 message: "首页用于管理官方主微信；如需管理多开分身，请前往「微信多开」页，或在首页重新选择官方微信。")
-            await refreshClones()
+            await refreshAuxiliaries()
             return
         }
 
@@ -235,7 +236,7 @@ final class AppState: ObservableObject {
             directInfo = nil
             supportStatus = report.supported ? .supported : .unsupported(build: report.app.installedBuild)
             installState = state
-            await refreshClones()
+            await refreshAuxiliaries()
         } catch {
             guard statusRequestIsCurrent(revision, appPath: targetPath) else { return }
             versions = nil
@@ -251,7 +252,7 @@ final class AppState: ObservableObject {
                     title: "检测失败",
                     message: "\(error.localizedDescription) 请确认 App 文件完整；若问题持续，请查看下方日志。")
             }
-            await refreshClones()
+            await refreshAuxiliaries()
         }
     }
 
@@ -525,6 +526,80 @@ final class AppState: ObservableObject {
             }
         } catch {
             banner = Banner(kind: .error, title: "检查结果不可用", message: error.localizedDescription)
+        }
+    }
+
+    // MARK: - Update Lock (updater lockdown)
+
+    private func refreshAuxiliaries() async {
+        await refreshClones()
+        await refreshLockStatus()
+    }
+
+    /// Reads the current updater-lockdown state. Unprivileged: flag checks and hosts
+    /// reading need no root.
+    func refreshLockStatus() async {
+        let cliURL = BundledPaths.cli
+        guard FileManager.default.isExecutableFile(atPath: cliURL.path) else { return }
+        let args = ["lockstatus", "--app", appPath, "--json"]
+        let result = await CLIRunner.runUser(cliURL, args)
+        guard result.exitCode == 0,
+              let report = try? JSONDecoder().decode(LockStatusReport.self, from: Data(result.output.utf8)),
+              report.command == "lock.status" else {
+            appendLog("读取更新封锁状态失败：\(decodeErrorMessage(from: result) ?? result.stderr)")
+            return
+        }
+        guard report.schemaVersion == GUICLIProtocol.schemaVersion else {
+            appendLog("更新封锁状态接口版本不兼容（\(report.schemaVersion)）。")
+            return
+        }
+        lockStatus = report
+    }
+
+    /// Applies (true) or removes (false) the updater lockdown. The hosts layer always
+    /// needs root, so this goes through the admin prompt unconditionally.
+    func setUpdaterLock(_ locked: Bool) async {
+        guard !busy else { return }
+        banner = nil
+        let actionTitle = locked ? "开启更新封锁" : "解除更新封锁"
+        appendLog("——— 开始：\(actionTitle) ———")
+
+        busy = true
+        defer { busy = false; busyMessage = "" }
+
+        let args = locked ? ["lock", "--app", appPath, "--json"] : ["unlock", "--app", appPath, "--json"]
+        busyMessage = locked ? "正在封锁更新（需要管理员密码）…" : "正在解除封锁（需要管理员密码）…"
+        let result = await CLIRunner.runAdmin(
+            BundledPaths.cli,
+            args,
+            operation: locked ? "lock" : "unlock",
+            onLine: { [weak self] line in
+                Task { @MainActor in self?.appendLog(line) }
+            })
+
+        if result.cancelled {
+            banner = Banner(kind: .info, title: "已取消", message: "你取消了管理员授权，未修改更新封锁状态。")
+            return
+        }
+        if result.succeeded,
+           let report = try? JSONDecoder().decode(LockStatusReport.self, from: Data(result.output.utf8)),
+           report.schemaVersion == GUICLIProtocol.schemaVersion {
+            lockStatus = report
+            if locked {
+                banner = Banner(
+                    kind: .success,
+                    title: "更新封锁已开启",
+                    message: "微信内置更新器的探测、下载、安装三条路已全部封死，防撤回补丁不会再被自动升级覆盖。")
+            } else {
+                banner = Banner(
+                    kind: .success,
+                    title: "更新封锁已解除",
+                    message: "微信恢复了官方更新通道。注意：下次微信自动升级会同时抹掉防撤回补丁。")
+            }
+            appendLog("\(actionTitle)完成：App 锁 \(report.appLocked ? "✓" : "✗")，缓存锁 \(report.sparkleCacheLocked ? "✓" : "✗")，域名封锁 \(report.blockedDomains.count)/\(report.requestedDomains.count)")
+        } else {
+            banner = Banner(kind: .error, title: actionTitle + "失败", message: friendlyFailure(result))
+            appendLog("\(actionTitle)失败（退出码 \(result.exitCode)）")
         }
     }
 

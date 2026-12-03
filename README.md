@@ -1,10 +1,10 @@
 # AntiRecall（微信防撤回 & 多开）
 
-一款轻量、纯离线的 macOS 微信防撤回与多开分身管理工具，专注做好两件事：**让别人撤回的消息原样保留**，以及**安全创建独立微信多开分身**。
+一款轻量、纯离线的 macOS 微信防撤回与多开分身管理工具，专注做好三件事：**让别人撤回的消息原样保留**、**安全创建独立微信多开分身**，以及**锁死微信强制自动更新**（防止升级覆盖补丁）。
 
-| 首页 | 微信多开 | 支持版本 | 权限帮助 |
-| :---: | :---: | :---: | :---: |
-| ![首页](docs/screenshots/home.jpg) | ![微信多开](docs/screenshots/clone.jpg) | ![支持版本](docs/screenshots/versions.jpg) | ![权限帮助](docs/screenshots/permissions.jpg) |
+| 首页 | 微信多开 | 支持版本 | 更新封锁 | 权限帮助 |
+| :---: | :---: | :---: | :---: | :---: |
+| ![首页](docs/screenshots/home.jpg) | ![微信多开](docs/screenshots/clone.jpg) | ![支持版本](docs/screenshots/versions.jpg) | ![更新封锁](docs/screenshots/updatelock.jpg) | ![权限帮助](docs/screenshots/permissions.jpg) |
 
 ## 特性
 
@@ -16,6 +16,9 @@
   - 一键生成独立 Bundle ID 的多开应用包（`微信 2`、`微信 3`…），无需退出正在运行的主微信即可创建，支持多账号同时在线且聊天数据彼此独立。
   - 同步改写中文/英文 `InfoPlist.strings`，使 Finder、Dock 与菜单栏原生显示「微信 2」等独立名称，并默认剥离 `weixin://` URL Scheme 防止链接误唤起。
   - 创建或同步重建分身时可按需一并写入静默/提示防撤回补丁；未适配补丁的新版微信仍可正常创建纯净多开分身。
+- **自动更新封锁**：
+  - 微信内置更新器会无视系统设置强制预下载并安装最新版，直接抹掉防撤回补丁。「更新封锁」页一键加锁三层拦截：hosts 域名封锁（探测/下载断网）、Sparkle 下载缓存 immutable 锁（更新包无法落盘）、App 包整体 immutable 锁（连删除替换都被拒绝）。
+  - 全部目标路径按所选微信的 bundle id 动态推导，域名列表可配置；解锁只移除本工具自己的封锁，不碰用户自建的 hosts 条目。
 - **安全离线校验**：内置精确的离线补丁表，不联网拉取未知数据；安装前自动 `dry-run` 预检并备份原文件，重签名后逐项校验 entitlements。
 - **原生 SwiftUI 界面**：紧凑单栏设计，自适应 macOS 亮/暗双色外观，内置运行日志抽屉。
 
@@ -84,6 +87,16 @@ WXAR_CLI="$(swift build -c release --show-bin-path)/wx-antirecall"
 
 # 删除由本工具创建的多开分身（不会删除本地聊天数据）
 "$WXAR_CLI" clone remove --target "/Applications/WeChat 2.app"
+
+# 封锁微信自动更新（三层：hosts 域名 + Sparkle 缓存锁 + App 包锁；hosts 层需 sudo）
+sudo "$WXAR_CLI" lock --app /Applications/WeChat.app
+sudo "$WXAR_CLI" lock --app /Applications/WeChat.app --domains support.weixin.qq.com,dldir1.qq.com   # 自定义封锁域名
+
+# 解除封锁（只移除本工具的封锁项，不动用户自己的 hosts 条目）
+sudo "$WXAR_CLI" unlock --app /Applications/WeChat.app
+
+# 查看封锁状态（无需 root）
+"$WXAR_CLI" lockstatus --app /Applications/WeChat.app
 ```
 
 更多底层补丁原理与适配记录见 [MAINTAINING.md](MAINTAINING.md)。
