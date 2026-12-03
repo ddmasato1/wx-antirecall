@@ -99,7 +99,7 @@ sudo "$WXAR_CLI" unlock --app /Applications/WeChat.app
 "$WXAR_CLI" lockstatus --app /Applications/WeChat.app
 ```
 
-更多底层补丁原理与适配记录见 [MAINTAINING.md](MAINTAINING.md)。
+版本变更记录见 [CHANGELOG.md](CHANGELOG.md)，更多底层补丁原理与适配记录见 [MAINTAINING.md](MAINTAINING.md)。
 
 ## 免责声明
 

@@ -17,7 +17,7 @@ CLI="wx-antirecall"
 BUNDLE_ID="com.github.ddmasato1.wx-antirecall"
 SIGN_ID="${CODESIGN_ID:--}"
 ARCHS="${ARCHS:-arm64}"
-SHORT_VERSION="${APP_VERSION:-1.3.0}"
+SHORT_VERSION="${APP_VERSION:-1.4.0}"
 BUILD_NUMBER="${APP_BUILD:-1}"
 
 echo ">> Building ($ARCHS, release)..."
